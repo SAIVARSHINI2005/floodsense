@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="FloodSense – Real-time AI flood prediction and impact analysis for Chennai" />
+    <title>FloodSense – Flood Prediction &amp; Impact Analysis</title>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- App CSS -->
+    <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+
+<!-- ─── HEADER ──────────────────────────────────────────────────────── -->
+<header id="app-header">
+    <div class="header-inner">
+        <div class="logo">
+            <span class="logo-icon">🌊</span>
+            <div>
+                <h1>FloodSense</h1>
+                <p class="tagline">Real-Time AI Flood Prediction &amp; Impact Analysis — Chennai</p>
+            </div>
+        </div>
+        <div class="header-right">
+            <span class="live-dot"></span>
+            <span id="header-time" class="header-time"></span>
+        </div>
+    </div>
+</header>
+
+<!-- ─── MAIN ────────────────────────────────────────────────────────── -->
+<main>
+
+    <!-- ROW 1 : Map + Form -->
+    <section class="row row-top">
+
+        <!-- MAP -->
+        <div class="card card-map" id="card-map">
+            <div class="card-title">📍 Click on the Map to Choose a Location</div>
+            <div id="map"></div>
+            <p class="hint">Click anywhere on the map. The latitude, longitude, area name, current rainfall and flood risk will appear automatically.</p>
+        </div>
+
+        <!-- FORM -->
+        <div class="card card-form" id="card-form">
+            <div class="card-title">📝 Prediction Settings</div>
+            <form id="predict-form" autocomplete="off">
+            
+                <div class="form-row" style="margin-bottom: 1rem;">
+                    <div class="field" style="grid-column: 1 / -1; display: flex; gap: 1rem; align-items: center; background: rgba(0,0,0,0.2); padding: 0.8rem; border-radius: 8px;">
+                        <span style="font-weight: 600; font-size: 0.85rem; color: var(--accent);">Data Source:</span>
+                        <label style="cursor: pointer; display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem;">
+                            <input type="radio" name="data_source" value="api" checked /> Use Live API Weather Data
+                        </label>
+                        <label style="cursor: pointer; display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem;">
+                            <input type="radio" name="data_source" value="manual" /> Use Manual Observations
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="field">
+                        <label for="latitude">Latitude</label>
+                        <input type="number" id="latitude" step="any" placeholder="e.g. 13.04" required />
+                    </div>
+                    <div class="field">
+                        <label for="longitude">Longitude</label>
+                        <input type="number" id="longitude" step="any" placeholder="e.g. 80.23" required />
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="field">
+                        <label for="rainfall">Rainfall you see (mm/hr)</label>
+                        <input type="number" id="rainfall" min="0" max="500" step="0.1" placeholder="e.g. 25" value="0" />
+                    </div>
+                    <div class="field">
+                        <label for="water_level">Water on Roads</label>
+                        <select id="water_level">
+                            <option value="none">No water</option>
+                            <option value="ankle">Ankle-deep</option>
+                            <option value="knee">Knee-deep</option>
+                            <option value="waist">Waist-deep</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="field">
+                        <label for="drainage_condition">Drainage Condition</label>
+                        <select id="drainage_condition">
+                            <option value="good">Good – water drains fast</option>
+                            <option value="moderate" selected>Moderate</option>
+                            <option value="poor">Poor – water stays</option>
+                            <option value="blocked">Blocked / overflowing</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="soil_condition">Ground / Soil Condition</label>
+                        <select id="soil_condition">
+                            <option value="dry">Dry</option>
+                            <option value="moist" selected>Moist</option>
+                            <option value="saturated">Saturated (very wet)</option>
+                            <option value="waterlogged">Waterlogged</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" id="btn-predict" class="btn btn-primary">
+                        <span class="btn-icon">⚡</span> Predict Flood Risk
+                    </button>
+                    <button type="button" id="btn-regions" class="btn btn-secondary">
+                        <span class="btn-icon">🌧️</span> Check Rainfall in All Areas
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <!-- LOADING SPINNER (hidden by default) -->
+    <div id="loader" class="loader-wrap hidden">
+        <div class="spinner"></div>
+        <p>Analysing data… please wait</p>
+    </div>
+
+    <!-- ROW 2 : Results + Impact  (hidden until prediction) -->
+    <section class="row row-results hidden" id="results-section">
+
+        <!-- FLOOD RISK -->
+        <div class="card card-risk" id="card-risk">
+            <div class="card-title">🚨 Flood Risk Result</div>
+            <div id="risk-badge-wrap">
+                <div id="risk-badge" class="risk-badge">—</div>
+            </div>
+            <div id="risk-details" class="risk-details"></div>
+        </div>
+
+        <!-- IMPACT ANALYSIS -->
+        <div class="card card-impact" id="card-impact">
+            <div class="card-title">💥 Impact &amp; Side Effects</div>
+            <div class="impact-grid" id="impact-grid"></div>
+        </div>
+    </section>
+
+    <!-- ROW 3 : Charts (hidden until prediction) -->
+    <section class="row row-charts hidden" id="charts-section">
+
+        <div class="card card-chart">
+            <div class="card-title">📈 Rainfall Forecast (next 7 hrs)</div>
+            <canvas id="chart-forecast"></canvas>
+        </div>
+
+        <div class="card card-chart">
+            <div class="card-title">📊 Risk Factors Breakdown</div>
+            <canvas id="chart-risk-factors"></canvas>
+        </div>
+
+        <div class="card card-chart">
+            <div class="card-title">🍩 Impact Distribution</div>
+            <canvas id="chart-impact-pie"></canvas>
+        </div>
+
+        <div class="card card-chart">
+            <div class="card-title">🔵 Risk Probability by Level</div>
+            <canvas id="chart-scatter"></canvas>
+        </div>
+
+        <div class="card card-chart">
+            <div class="card-title">🕸️ Multi-Factor Risk Radar</div>
+            <canvas id="chart-radar"></canvas>
+        </div>
+
+        <div class="card card-chart">
+            <div class="card-title">📉 Rainfall History (last 24 hrs)</div>
+            <canvas id="chart-histogram"></canvas>
+        </div>
+
+        <div class="card card-chart" style="grid-column: 1 / -1; min-height: 320px;">
+            <div class="card-title">⚖️ Model Performance Comparison (LightGBM vs LSTM)</div>
+            <canvas id="chart-comparison"></canvas>
+        </div>
+    </section>
+
+    <!-- ROW 4 : Regional Rainfall Table (hidden until button click) -->
+    <section class="row hidden" id="regions-section">
+        <div class="card card-full">
+            <div class="card-title">🌧️ Current Rainfall &amp; Flood Risk — All Chennai Regions</div>
+            <div class="table-wrap">
+                <table id="regions-table">
+                    <thead>
+                        <tr>
+                            <th>Area</th>
+                            <th>Rainfall (mm)</th>
+                            <th>Temp (°C)</th>
+                            <th>Humidity (%)</th>
+                            <th>Weather</th>
+                            <th>Drainage (km)</th>
+                            <th>Elevation (m)</th>
+                            <th>Flood Risk</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+</main>
+
+<!-- ─── FOOTER ──────────────────────────────────────────────────────── -->
+<footer>
+    <p>FloodSense &copy; 2026 — Built with LightGBM, LSTM &amp; Real-Time Weather Data</p>
+</footer>
+
+<!-- App JS -->
+<script src="/static/js/main.js"></script>
+</body>
+</html>
