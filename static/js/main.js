@@ -104,7 +104,7 @@ async function handlePredict(e) {
         soil_condition:      document.getElementById('soil_condition').value,
     };
 
-    try {
+   try {
         const res  = await fetch('/predict', {
             method:  'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -112,8 +112,14 @@ async function handlePredict(e) {
         });
         const data = await res.json();
 
-        if (data.success) { renderResults(data); }
-        else              { alert('Prediction failed: ' + (data.error || 'unknown error')); }
+        if (data.success) { 
+            renderResults(data);
+            if (data.risk_label === 'High' || data.risk_label === 'Critical') {
+                loadEvacuationPlan(data);
+                document.getElementById('evacuation-frame').style.display = 'block';
+            }
+        }
+        else { alert('Prediction failed: ' + (data.error || 'unknown error')); }
     } catch (err) {
         alert('Network error – is the server running?');
         console.error(err);

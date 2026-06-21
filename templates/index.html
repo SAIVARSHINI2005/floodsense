@@ -155,6 +155,7 @@
             <div class="card-title">💥 Impact &amp; Side Effects</div>
             <div class="impact-grid" id="impact-grid"></div>
         </div>
+        <iframe src="/evacuation" style="width:100%;height:600px;border:none;"></iframe>
     </section>
 
     <!-- ROW 3 : Charts (hidden until prediction) -->
@@ -226,6 +227,260 @@
 <footer>
     <p>FloodSense &copy; 2026 — Built with LightGBM, LSTM &amp; Real-Time Weather Data</p>
 </footer>
+<!-- ═══════════════════════════════════════════════════════════════════════
+     PASTE THIS HTML BLOCK inside your index.html, after your existing
+     "Impact & Side Effects" section.
+     ═══════════════════════════════════════════════════════════════════════ -->
+
+<!-- ── Alert Settings Panel ─────────────────────────────────────────────── -->
+<div class="card" id="alert-settings-card">
+  <h3>🔔 Alert Settings</h3>
+  <p class="card-subtitle">Get notified instantly when flood risk is High or Critical</p>
+
+  <div class="alert-form">
+    <div class="form-row">
+      <div class="form-group">
+        <label for="alert-email">📧 Email address</label>
+        <input type="email" id="alert-email" placeholder="you@example.com">
+      </div>
+      <div class="form-group">
+        <label for="alert-phone">📱 Phone (SMS)</label>
+        <input type="tel" id="alert-phone" placeholder="+919876543210">
+      </div>
+    </div>
+
+    <div class="toggle-row">
+      <label class="toggle-label">
+        <input type="checkbox" id="toggle-email" checked>
+        <span class="toggle-switch"></span>
+        Email alerts
+      </label>
+      <label class="toggle-label">
+        <input type="checkbox" id="toggle-sms">
+        <span class="toggle-switch"></span>
+        SMS alerts (Twilio)
+      </label>
+      <label class="toggle-label">
+        <input type="checkbox" id="toggle-browser" checked>
+        <span class="toggle-switch"></span>
+        Browser notifications
+      </label>
+    </div>
+  </div>
+</div>
+
+<!-- ── Live Alert Log Panel ──────────────────────────────────────────────── -->
+<div class="card" id="alert-log-card">
+  <div class="card-header-row">
+    <h3>📋 Live Alert Log</h3>
+    <span id="sse-status" class="sse-badge connecting">⬤ Connecting…</span>
+  </div>
+  <div id="alert-log-list">
+    <p class="no-alerts">No alerts yet. Run a prediction to begin.</p>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════════
+     CSS — paste into your style.css
+     ═══════════════════════════════════════════════════════════════════════ -->
+<style>
+/* Alert Settings Card */
+#alert-settings-card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 20px; margin-top: 16px; }
+#alert-settings-card h3 { margin: 0 0 4px; color: #f0883e; font-size: 15px; }
+.card-subtitle { color: #8b949e; font-size: 13px; margin: 0 0 16px; }
+
+.alert-form .form-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.form-group { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 6px; }
+.form-group label { font-size: 12px; color: #8b949e; }
+.form-group input {
+  background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
+  color: #e6edf3; padding: 8px 12px; font-size: 14px; outline: none;
+}
+.form-group input:focus { border-color: #58a6ff; }
+
+.toggle-row { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 14px; }
+.toggle-label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: #c9d1d9; }
+.toggle-switch {
+  position: relative; width: 36px; height: 20px;
+  background: #30363d; border-radius: 10px; transition: background .2s;
+  flex-shrink: 0;
+}
+.toggle-switch::after {
+  content: ''; position: absolute; top: 3px; left: 3px;
+  width: 14px; height: 14px; border-radius: 50%; background: #fff;
+  transition: transform .2s;
+}
+.toggle-label input { display: none; }
+.toggle-label input:checked ~ .toggle-switch { background: #238636; }
+.toggle-label input:checked ~ .toggle-switch::after { transform: translateX(16px); }
+
+/* Alert Log Card */
+#alert-log-card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 20px; margin-top: 12px; }
+.card-header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+#alert-log-card h3 { margin: 0; font-size: 15px; color: #e6edf3; }
+
+.sse-badge { font-size: 12px; padding: 3px 10px; border-radius: 20px; font-weight: 500; }
+.sse-badge.connecting { background: #21262d; color: #8b949e; }
+.sse-badge.live       { background: #0f3d1e; color: #3fb950; }
+.sse-badge.error      { background: #3d0f0f; color: #f85149; }
+
+.no-alerts { color: #484f58; font-size: 13px; text-align: center; padding: 24px 0; margin: 0; }
+
+.alert-entry {
+  display: flex; gap: 12px; align-items: flex-start;
+  padding: 10px 0; border-bottom: 1px solid #21262d;
+  animation: slideIn .3s ease;
+}
+.alert-entry:last-child { border-bottom: none; }
+@keyframes slideIn { from { opacity:0; transform: translateY(-8px); } to { opacity:1; transform:none; } }
+
+.alert-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; }
+.dot-low      { background: #3fb950; }
+.dot-medium   { background: #e3b341; }
+.dot-high     { background: #f0883e; }
+.dot-critical { background: #f85149; }
+
+.alert-body { flex: 1; }
+.alert-risk { font-size: 13px; font-weight: 600; }
+.alert-risk.High, .alert-risk.Critical { color: #f85149; }
+.alert-risk.Medium { color: #e3b341; }
+.alert-risk.Low    { color: #3fb950; }
+
+.alert-meta { font-size: 11px; color: #8b949e; margin-top: 2px; }
+.alert-channels { font-size: 11px; color: #58a6ff; margin-top: 2px; }
+</style>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════════
+     JAVASCRIPT — paste into your main.js
+     or add as a <script> block at the end of index.html
+     ═══════════════════════════════════════════════════════════════════════ -->
+<script>
+// ── SSE connection ──────────────────────────────────────────────────────
+let _sse = null;
+
+function connectSSE() {
+  const badge = document.getElementById('sse-status');
+  if (_sse) _sse.close();
+
+  _sse = new EventSource('/api/alert/stream');
+
+  _sse.onopen = () => {
+    badge.textContent = '⬤ Live';
+    badge.className   = 'sse-badge live';
+  };
+
+  _sse.onmessage = (e) => {
+    try {
+      const alert = JSON.parse(e.data);
+      if (alert.type === 'flood_alert') {
+        addAlertToLog(alert);
+        showBrowserNotification(alert);
+      }
+    } catch (_) {}
+  };
+
+  _sse.onerror = () => {
+    badge.textContent = '⬤ Reconnecting…';
+    badge.className   = 'sse-badge error';
+    setTimeout(connectSSE, 5000);   // auto-reconnect after 5s
+  };
+}
+
+// ── Add entry to the on-page log ────────────────────────────────────────
+function addAlertToLog(alert) {
+  const list = document.getElementById('alert-log-list');
+  const none = list.querySelector('.no-alerts');
+  if (none) none.remove();
+
+  const dotClass = {
+    Low: 'dot-low', Medium: 'dot-medium', High: 'dot-high', Critical: 'dot-critical'
+  }[alert.risk_level] || 'dot-high';
+
+  const channels = (alert.channels || ['sse'])
+    .map(c => ({ sse: '🌐 Browser', email: '📧 Email', sms: '📱 SMS' }[c] || c))
+    .join(', ');
+
+  const ts = new Date(alert.timestamp).toLocaleTimeString();
+
+  const el = document.createElement('div');
+  el.className = 'alert-entry';
+  el.innerHTML = `
+    <div class="alert-dot ${dotClass}"></div>
+    <div class="alert-body">
+      <div class="alert-risk ${alert.risk_level}">${alert.risk_level} RISK — ${alert.area}</div>
+      <div class="alert-meta">${ts} · Confidence: ${alert.confidence}% · Rainfall: ${alert.rainfall} mm/hr</div>
+      <div class="alert-meta" style="color:#6e7681;font-style:italic">${alert.advisory}</div>
+      <div class="alert-channels">Sent via: ${channels}</div>
+    </div>`;
+
+  list.insertBefore(el, list.firstChild);
+
+  // keep max 10 entries visible
+  const entries = list.querySelectorAll('.alert-entry');
+  if (entries.length > 10) entries[entries.length - 1].remove();
+}
+
+// ── Browser Notification API ────────────────────────────────────────────
+function showBrowserNotification(alert) {
+  if (!document.getElementById('toggle-browser').checked) return;
+  if (!('Notification' in window)) return;
+
+  const emoji = { Low:'🟢', Medium:'🟡', High:'🔴', Critical:'🚨' }[alert.risk_level] || '⚠️';
+
+  const show = () => new Notification(`${emoji} FloodSense: ${alert.risk_level} Risk`, {
+    body: `${alert.area} · ${alert.advisory}`,
+    icon: '/static/favicon.ico'
+  });
+
+  if (Notification.permission === 'granted') {
+    show();
+  } else if (Notification.permission !== 'denied') {
+    Notification.requestPermission().then(p => { if (p === 'granted') show(); });
+  }
+}
+
+// ── Hook into your EXISTING predict button ──────────────────────────────
+// This wraps whatever fetch you already do and additionally fires the alert API.
+async function sendAlertAfterPrediction(predictionResult) {
+  const email = document.getElementById('alert-email').value.trim();
+  const phone = document.getElementById('alert-phone').value.trim();
+
+  const payload = {
+    ...predictionResult,
+    email: document.getElementById('toggle-email').checked ? email : '',
+    phone: document.getElementById('toggle-sms').checked  ? phone : '',
+  };
+
+  try {
+    await fetch('/api/alert/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  } catch (err) {
+    console.warn('Alert dispatch failed:', err);
+  }
+}
+
+// ── Boot ────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  connectSSE();
+  if (Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
+});
+
+/*
+  HOW TO HOOK INTO YOUR EXISTING PREDICT BUTTON:
+  ──────────────────────────────────────────────
+  In your existing fetch('/predict', ...).then(result => {
+    // ... display result on page ...
+    sendAlertAfterPrediction(result);   ← add this one line
+  });
+*/
+</script>
 
 <!-- App JS -->
 <script src="/static/js/main.js"></script>

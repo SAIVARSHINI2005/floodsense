@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FloodSense – Evacuation Route Mapping</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  /* ── Base ── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg-base:    #0d1117;
+    --bg-card:    #161b22;
+    --bg-raised:  #21262d;
+    --border:     #30363d;
+    --text-pri:   #e6edf3;
+    --text-sec:   #8b949e;
+    --text-muted: #484f58;
+    --accent:     #58a6ff;
+    --green:      #3fb950;
+    --yellow:     #e3b341;
+    --orange:     #f0883e;
+    --red:        #f85149;
+    --critical:   #ff2d55;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg-base);
+    color: var(--text-pri);
+    min-height: 100vh;
+    padding: 0;
+  }
+
+  /* ── Header ── */
+  .header {
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .header-icon { font-size: 22px; }
+  .header h1 { font-size: 17px; font-weight: 700; color: var(--text-pri); }
+  .header p  { font-size: 12px; color: var(--text-sec); margin-top: 1px; }
+
+  .risk-badge {
+    margin-left: auto;
+    padding: 5px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .04em;
+  }
+  .risk-badge.High     { background: #3d1f0f; color: var(--orange); border: 1px solid var(--orange); }
+  .risk-badge.Critical { background: #3d0f0f; color: var(--critical); border: 1px solid var(--critical); animation: pulse-border 1.4s infinite; }
+  .risk-badge.Medium   { background: #2e2411; color: var(--yellow); border: 1px solid var(--yellow); }
+  .risk-badge.Low      { background: #0f2e19; color: var(--green);  border: 1px solid var(--green); }
+
+  @keyframes pulse-border {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255,45,85,.5); }
+    50%       { box-shadow: 0 0 0 6px rgba(255,45,85,0); }
+  }
+
+  /* ── Layout ── */
+  .layout {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    height: calc(100vh - 60px);
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    background: var(--bg-card);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .sidebar-inner { overflow-y: auto; flex: 1; padding: 16px; }
+  .sidebar-inner::-webkit-scrollbar { width: 4px; }
+  .sidebar-inner::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* Advisory banner */
+  .advisory-banner {
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    border-left: 3px solid;
+  }
+  .advisory-banner.Critical { background: #1a0a0a; border-color: var(--critical); color: #ffb3be; }
+  .advisory-banner.High     { background: #1a1005; border-color: var(--orange);   color: #ffd9b3; }
+  .advisory-banner.Medium   { background: #1a1605; border-color: var(--yellow);   color: #fff0b3; }
+  .advisory-banner.Low      { background: #071a0d; border-color: var(--green);    color: #b3ffd0; }
+
+  /* Controls */
+  .control-group { margin-bottom: 14px; }
+  .control-group label { font-size: 11px; color: var(--text-sec); margin-bottom: 5px; display: block; text-transform: uppercase; letter-spacing: .06em; }
+
+  .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    padding: 5px 12px; border-radius: 16px; font-size: 12px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--bg-raised);
+    color: var(--text-sec); transition: all .15s;
+  }
+  .chip.active { background: #0d2a4a; border-color: var(--accent); color: var(--accent); }
+
+  /* Section title */
+  .section-title {
+    font-size: 11px; font-weight: 600; letter-spacing: .08em;
+    color: var(--text-muted); text-transform: uppercase;
+    margin: 18px 0 10px;
+  }
+
+  /* Zone card */
+  .zone-card {
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    position: relative;
+  }
+  .zone-card:hover           { border-color: var(--accent); background: #0d2040; }
+  .zone-card.selected        { border-color: var(--accent); background: #0d2040; }
+  .zone-card.best::before {
+    content: 'BEST ROUTE';
+    position: absolute; top: -1px; right: 10px;
+    background: var(--accent); color: #000;
+    font-size: 9px; font-weight: 800; letter-spacing: .08em;
+    padding: 2px 7px; border-radius: 0 0 6px 6px;
+  }
+
+  .zone-top { display: flex; align-items: flex-start; gap: 10px; }
+  .zone-emoji { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+  .zone-name  { font-size: 13px; font-weight: 600; color: var(--text-pri); }
+  .zone-type  { font-size: 11px; color: var(--text-sec); margin-top: 1px; text-transform: capitalize; }
+
+  .zone-stats { display: flex; gap: 14px; margin-top: 10px; }
+  .zone-stat  { flex: 1; }
+  .zone-stat-val { font-size: 15px; font-weight: 700; color: var(--accent); }
+  .zone-stat-lbl { font-size: 10px; color: var(--text-muted); margin-top: 1px; }
+
+  .score-bar-wrap { margin-top: 10px; }
+  .score-bar-bg   { height: 3px; background: var(--border); border-radius: 2px; overflow: hidden; }
+  .score-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); border-radius: 2px; transition: width .4s; }
+  .score-label    { font-size: 10px; color: var(--text-muted); margin-top: 4px; text-align: right; }
+
+  .route-btn {
+    width: 100%; margin-top: 10px;
+    background: var(--accent); color: #000;
+    border: none; border-radius: 8px;
+    padding: 8px; font-size: 12px; font-weight: 700;
+    cursor: pointer; transition: opacity .15s;
+  }
+  .route-btn:hover { opacity: .85; }
+
+  /* Route info strip */
+  .route-strip {
+    background: var(--bg-base);
+    border-top: 1px solid var(--border);
+    padding: 12px 16px;
+    display: none;
+    gap: 16px;
+  }
+  .route-strip.visible { display: flex; }
+  .route-stat { text-align: center; flex: 1; }
+  .route-stat-val { font-size: 18px; font-weight: 800; color: var(--text-pri); }
+  .route-stat-lbl { font-size: 10px; color: var(--text-sec); margin-top: 2px; }
+
+  /* ── Map ── */
+  #evac-map { width: 100%; height: 100%; }
+
+  /* Loading overlay */
+  .loading-overlay {
+    position: absolute; inset: 0;
+    background: rgba(13,17,23,.7);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1000; border-radius: 0;
+    font-size: 14px; color: var(--accent);
+    backdrop-filter: blur(2px);
+    pointer-events: none;
+    opacity: 0; transition: opacity .2s;
+  }
+  .loading-overlay.show { opacity: 1; pointer-events: all; }
+  .spinner { width: 22px; height: 22px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; margin-right: 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Leaflet overrides */
+  .leaflet-container { background: #0d1117 !important; }
+  .leaflet-tile { filter: brightness(0.65) saturate(0.5) hue-rotate(180deg); }
+  .leaflet-popup-content-wrapper { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 32px rgba(0,0,0,.5); }
+  .leaflet-popup-tip { background: var(--bg-card); }
+  .leaflet-popup-content { color: var(--text-pri); font-size: 13px; margin: 12px 14px; }
+  .leaflet-popup-close-button { color: var(--text-sec) !important; }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-icon">🗺️</div>
+  <div>
+    <h1>FloodSense — Evacuation Route Mapping</h1>
+    <p id="header-area">Click "Get Evacuation Plan" after a flood prediction</p>
+  </div>
+  <span class="risk-badge High" id="header-risk">HIGH RISK</span>
+</div>
+
+<div class="layout">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-inner">
+
+      <!-- Advisory -->
+      <div class="advisory-banner High" id="advisory-banner">
+        ⚠️ Loading evacuation recommendations…
+      </div>
+
+      <!-- Zone type filter -->
+      <div class="control-group">
+        <label>Show zone types</label>
+        <div class="filter-chips">
+          <span class="chip active" data-type="shelter"    onclick="toggleChip(this)">🏠 Shelters</span>
+          <span class="chip active" data-type="hospital"   onclick="toggleChip(this)">🏥 Hospitals</span>
+          <span class="chip active" data-type="highground" onclick="toggleChip(this)">⛰️ High Ground</span>
+        </div>
+      </div>
+
+      <div class="section-title">Recommended evacuation points</div>
+      <div id="zone-list">
+        <p style="color:var(--text-muted);font-size:13px;text-align:center;padding:24px 0">
+          Loading safe zones…
+        </p>
+      </div>
+    </div>
+
+    <!-- Route info strip -->
+    <div class="route-strip" id="route-strip">
+      <div class="route-stat">
+        <div class="route-stat-val" id="strip-dist">—</div>
+        <div class="route-stat-lbl">km by road</div>
+      </div>
+      <div class="route-stat">
+        <div class="route-stat-val" id="strip-time">—</div>
+        <div class="route-stat-lbl">min travel</div>
+      </div>
+      <div class="route-stat">
+        <div class="route-stat-val" id="strip-elev">—</div>
+        <div class="route-stat-lbl">m elevation</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Map -->
+  <div style="position:relative">
+    <div id="evac-map"></div>
+    <div class="loading-overlay" id="map-loader">
+      <div class="spinner"></div> Computing routes…
+    </div>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════════════════
+//  CONFIG  –  in production these come from your predict API response
+// ════════════════════════════════════════════════════════════════════════
+const FLASK_BASE = '';          // empty = same origin (your Flask server)
+
+// Default: use coordinates from last FloodSense prediction
+// These values are overwritten when called from the main predict flow
+let currentOrigin = { lat: 13.04, lng: 80.23, area: 'Chetput', risk: 'High' };
+
+// ════════════════════════════════════════════════════════════════════════
+//  MAP INIT
+// ════════════════════════════════════════════════════════════════════════
+const map = L.map('evac-map', { zoomControl: true, attributionControl: true })
+  .setView([currentOrigin.lat, currentOrigin.lng], 12);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors',
+  maxZoom: 18
+}).addTo(map);
+
+// Layer groups
+const zonesLayer = L.layerGroup().addTo(map);
+const routeLayer = L.layerGroup().addTo(map);
+
+// Origin marker
+let originMarker = null;
+
+// ════════════════════════════════════════════════════════════════════════
+//  MARKER ICONS
+// ════════════════════════════════════════════════════════════════════════
+function makeIcon(emoji, color, size = 36) {
+  return L.divIcon({
+    html: `<div style="
+      width:${size}px;height:${size}px;border-radius:50%;
+      background:${color};border:2px solid rgba(255,255,255,.3);
+      display:flex;align-items:center;justify-content:center;
+      font-size:${size * 0.45}px;
+      box-shadow:0 2px 8px rgba(0,0,0,.5);">${emoji}</div>`,
+    className: '',
+    iconSize: [size, size],
+    iconAnchor: [size/2, size/2],
+    popupAnchor: [0, -size/2],
+  });
+}
+
+const ZONE_COLORS = { shelter:'#1a3a6b', hospital:'#3d1a1a', highground:'#1a3d1a' };
+const RISK_COLORS = { Low:'#3fb950', Medium:'#e3b341', High:'#f0883e', Critical:'#f85149' };
+
+// ════════════════════════════════════════════════════════════════════════
+//  FETCH EVACUATION PLAN FROM FLASK
+// ════════════════════════════════════════════════════════════════════════
+async function fetchEvacPlan(origin) {
+  setLoading(true);
+  try {
+    const resp = await fetch(`${FLASK_BASE}/api/evacuation/plan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        latitude:   origin.lat,
+        longitude:  origin.lng,
+        risk_level: origin.risk,
+        area:       origin.area,
+      })
+    });
+    const data = await resp.json();
+    renderEvacPlan(data, origin);
+  } catch (err) {
+    // ── DEMO MODE: runs without Flask server ──────────────────────────
+    console.warn('Flask not running – using demo data', err);
+    renderEvacPlan(DEMO_PLAN(origin), origin);
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+//  RENDER PLAN
+// ════════════════════════════════════════════════════════════════════════
+function renderEvacPlan(plan, origin) {
+  // Header
+  document.getElementById('header-area').textContent =
+    `Evacuation plan for ${plan.area || origin.area}`;
+  const badge = document.getElementById('header-risk');
+  badge.textContent = `${plan.risk_level} RISK`;
+  badge.className   = `risk-badge ${plan.risk_level}`;
+
+  // Advisory
+  const adv = document.getElementById('advisory-banner');
+  adv.textContent  = plan.advisory;
+  adv.className    = `advisory-banner ${plan.risk_level}`;
+
+  // Clear map
+  zonesLayer.clearLayers();
+  routeLayer.clearLayers();
+
+  // Origin marker
+  if (originMarker) map.removeLayer(originMarker);
+  originMarker = L.marker([origin.lat, origin.lng], {
+    icon: makeIcon('📍', RISK_COLORS[plan.risk_level] || '#f0883e', 40)
+  }).addTo(map)
+    .bindPopup(`<b>Your location</b><br>${plan.area}<br>Risk: <b>${plan.risk_level}</b>`);
+
+  // Zone markers
+  (plan.top_zones || []).forEach((z, i) => {
+    L.marker([z.lat, z.lng], {
+      icon: makeIcon(z.emoji || '📍', ZONE_COLORS[z.type] || '#1a3a6b')
+    }).addTo(zonesLayer)
+      .bindPopup(`
+        <b>${z.emoji} ${z.name}</b><br>
+        Type: ${z.type}<br>
+        Distance: <b>${z.distance_km} km</b><br>
+        Elevation: ${z.elevation_m} m<br>
+        Capacity: ${z.capacity?.toLocaleString()} people
+      `);
+  });
+
+  // Draw best route polyline
+  if (plan.route?.geometry?.length > 1) {
+    const latlngs = plan.route.geometry.map(([lng, lat]) => [lat, lng]);
+    L.polyline(latlngs, {
+      color: '#58a6ff', weight: 4, opacity: .85,
+      dashArray: null
+    }).addTo(routeLayer);
+
+    // Flood-prone zone overlays (visual warning)
+    drawFloodZones();
+
+    // Fit map
+    const bounds = L.latLngBounds([
+      [origin.lat, origin.lng],
+      [plan.best_zone.lat, plan.best_zone.lng]
+    ]);
+    map.fitBounds(bounds, { padding: [40, 40] });
+
+    // Strip
+    const strip = document.getElementById('route-strip');
+    strip.classList.add('visible');
+    document.getElementById('strip-dist').textContent = plan.route.distance_km + ' km';
+    document.getElementById('strip-time').textContent = plan.route.duration_min + ' min';
+    document.getElementById('strip-elev').textContent = plan.best_zone.elevation_m + ' m';
+  }
+
+  // Render sidebar zone list
+  renderZoneList(plan.top_zones || [], plan.best_zone, origin);
+}
+
+// ════════════════════════════════════════════════════════════════════════
+//  SIDEBAR ZONE LIST
+// ════════════════════════════════════════════════════════════════════════
+let allZones = [];
+
+function renderZoneList(zones, bestZone, origin) {
+  allZones = zones;
+  const list = document.getElementById('zone-list');
+  list.innerHTML = '';
+
+  const activeTypes = new Set(
+    [...document.querySelectorAll('.chip.active')].map(c => c.dataset.type)
+  );
+
+  zones.filter(z => activeTypes.has(z.type)).forEach((z, i) => {
+    const isBest = z.id === bestZone?.id;
+    const scoreW = Math.round(z.score * 100);
+    const card   = document.createElement('div');
+    card.className = `zone-card${isBest ? ' best' : ''}${i === 0 ? ' selected' : ''}`;
+    card.innerHTML = `
+      <div class="zone-top">
+        <span class="zone-emoji">${z.emoji}</span>
+        <div>
+          <div class="zone-name">${z.name}</div>
+          <div class="zone-type">${z.type} · Cap ${z.capacity?.toLocaleString()}</div>
+        </div>
+      </div>
+      <div class="zone-stats">
+        <div class="zone-stat">
+          <div class="zone-stat-val">${z.distance_km}</div>
+          <div class="zone-stat-lbl">km away</div>
+        </div>
+        <div class="zone-stat">
+          <div class="zone-stat-val">${z.elevation_m}m</div>
+          <div class="zone-stat-lbl">elevation</div>
+        </div>
+        <div class="zone-stat">
+          <div class="zone-stat-val">${scoreW}%</div>
+          <div class="zone-stat-lbl">safety score</div>
+        </div>
+      </div>
+      <div class="score-bar-wrap">
+        <div class="score-bar-bg">
+          <div class="score-bar-fill" style="width:${scoreW}%"></div>
+        </div>
+      </div>
+      <button class="route-btn" onclick="selectZone('${z.id}', ${z.lat}, ${z.lng})">
+        🧭 Show Route to This Zone
+      </button>`;
+    list.appendChild(card);
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════════
+//  SELECT ZONE & FETCH ROUTE
+// ════════════════════════════════════════════════════════════════════════
+async function selectZone(zoneId, destLat, destLng) {
+  document.querySelectorAll('.zone-card').forEach(c => c.classList.remove('selected'));
+  event.currentTarget.closest('.zone-card').classList.add('selected');
+
+  setLoading(true);
+  try {
+    const resp = await fetch(`${FLASK_BASE}/api/evacuation/route`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        origin_lat: currentOrigin.lat,
+        origin_lng: currentOrigin.lng,
+        dest_lat:   destLat,
+        dest_lng:   destLng,
+        zone_id:    zoneId,
+      })
+    });
+    const data = await resp.json();
+    drawRoute(data.route, destLat, destLng);
+    const zone = allZones.find(z => z.id === zoneId);
+    if (zone) {
+      document.getElementById('strip-dist').textContent = data.route.distance_km + ' km';
+      document.getElementById('strip-time').textContent = data.route.duration_min + ' min';
+      document.getElementById('strip-elev').textContent = zone.elevation_m + ' m';
+    }
+  } catch (err) {
+    // Demo fallback: draw straight line
+    drawRoute({ geometry: [[currentOrigin.lng, currentOrigin.lat], [destLng, destLat]],
+                distance_km: '~', duration_min: '~', success: false }, destLat, destLng);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function drawRoute(routeData, destLat, destLng) {
+  routeLayer.clearLayers();
+  const latlngs = routeData.geometry.map(([lng, lat]) => [lat, lng]);
+  L.polyline(latlngs, { color: '#58a6ff', weight: 4, opacity: .9 }).addTo(routeLayer);
+  drawFloodZones();
+  map.fitBounds(L.latLngBounds([
+    [currentOrigin.lat, currentOrigin.lng], [destLat, destLng]
+  ]), { padding: [40, 40] });
+  document.getElementById('route-strip').classList.add('visible');
+}
+
+// ════════════════════════════════════════════════════════════════════════
+//  FLOOD ZONE OVERLAYS
+// ════════════════════════════════════════════════════════════════════════
+const FLOOD_ZONES = [
+  { lat: 13.0068, lng: 80.2500, r: 3000, label: 'Adyar Flooding Zone' },
+  { lat: 13.0800, lng: 80.2900, r: 2500, label: 'Cooum River Zone' },
+  { lat: 13.0500, lng: 80.2700, r: 2000, label: 'Buckingham Canal' },
+  { lat: 12.9500, lng: 80.2400, r: 2500, label: 'Pallikaranai Marshland' },
+];
+
+function drawFloodZones() {
+  FLOOD_ZONES.forEach(z => {
+    L.circle([z.lat, z.lng], {
+      radius: z.r,
+      color: '#f85149', fillColor: '#f85149',
+      fillOpacity: .12, weight: 1, dashArray: '4 4'
+    }).addTo(routeLayer)
+      .bindPopup(`⚠️ <b>${z.label}</b><br>Flood-prone area – avoid if possible`);
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════════
+//  CHIP FILTER
+// ════════════════════════════════════════════════════════════════════════
+function toggleChip(el) {
+  el.classList.toggle('active');
+  if (allZones.length) renderZoneList(allZones, allZones[0], currentOrigin);
+}
+
+// ════════════════════════════════════════════════════════════════════════
+//  LOADING SPINNER
+// ════════════════════════════════════════════════════════════════════════
+function setLoading(on) {
+  document.getElementById('map-loader').classList.toggle('show', on);
+}
+
+// ════════════════════════════════════════════════════════════════════════
+//  DEMO DATA (runs without Flask)
+// ════════════════════════════════════════════════════════════════════════
+function DEMO_PLAN(origin) {
+  return {
+    area: origin.area, risk_level: origin.risk,
+    advisory: origin.risk === 'Critical'
+      ? '🚨 EVACUATE NOW. Take only essentials. Follow this route immediately.'
+      : '⚠️ Prepare to evacuate. Keep bag ready. Monitor updates.',
+    top_zones: [
+      { id:'s01', name:'Nehru Indoor Stadium',   type:'shelter',   emoji:'🏠', lat:13.0732, lng:80.2609, distance_km:4.2, elevation_m:12, capacity:5000, score:.82 },
+      { id:'h01', name:'Government General Hospital', type:'hospital',emoji:'🏥', lat:13.0780, lng:80.2785, distance_km:5.1, elevation_m:8,  capacity:2300, score:.74 },
+      { id:'e02', name:'Nungambakkam Hill',       type:'highground',emoji:'⛰️', lat:13.0596, lng:80.2418, distance_km:3.6, elevation_m:19, capacity:5000, score:.71 },
+    ],
+    best_zone: { id:'s01', lat:13.0732, lng:80.2609, elevation_m:12 },
+    route: {
+      distance_km: 5.8, duration_min: 22,
+      geometry: [
+        [80.23,   13.04 ],
+        [80.235,  13.048],
+        [80.242,  13.055],
+        [80.252,  13.063],
+        [80.260,  13.073],
+        [80.2609, 13.0732]
+      ],
+      success: false
+    }
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════════
+//  PUBLIC API  –  call this from main.js after a prediction
+//  Example:
+//    import { showEvacuation } from './evacuation_ui.js';
+//    showEvacuation({ lat: result.latitude, lng: result.longitude,
+//                     risk: result.risk_level, area: result.area });
+// ════════════════════════════════════════════════════════════════════════
+window.showEvacuation = function(origin) {
+  currentOrigin = origin;
+  fetchEvacPlan(origin);
+};
+
+// ── Boot with demo data ──
+fetchEvacPlan(currentOrigin);
+</script>
+</body>
+</html>
